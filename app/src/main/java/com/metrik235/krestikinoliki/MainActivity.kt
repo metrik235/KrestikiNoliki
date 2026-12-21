@@ -5,9 +5,12 @@ import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private val cells = MutableList(9) { "" }
@@ -18,10 +21,15 @@ class MainActivity : Activity() {
     private var scoreX = 0
     private var scoreO = 0
     private var draws = 0
+    private var playerName = "Игрок"
     private lateinit var status: TextView
     private lateinit var score: TextView
     private lateinit var aiButton: Button
     private lateinit var twoButton: Button
+    private val prefs by lazy { getSharedPreferences("tic_tac_toe", MODE_PRIVATE) }
+    private val bg = Color.rgb(13, 20, 36)
+    private val panel = Color.rgb(25, 37, 59)
+    private val blue = Color.rgb(55, 135, 235)
     private val wins = listOf(
         listOf(0,1,2), listOf(3,4,5), listOf(6,7,8),
         listOf(0,3,6), listOf(1,4,7), listOf(2,5,8),
@@ -30,39 +38,97 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildScreen()
-        updateLabels()
+        playerName = prefs.getString("player_name", "") ?: ""
+        if (playerName.isBlank()) showLogin() else showHome()
     }
 
-    private fun buildScreen() {
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(22, 28, 22, 24)
-            setBackgroundColor(Color.rgb(16, 24, 40))
+    private fun root(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(22, 28, 22, 24)
+        setBackgroundColor(bg)
+    }
+
+    private fun heading(text: String, size: Float = 27f) = TextView(this).apply {
+        this.text = text; textSize = size; setTextColor(Color.WHITE)
+        typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        setPadding(0, 8, 0, 10)
+    }
+
+    private fun label(text: String, size: Float = 16f) = TextView(this).apply {
+        this.text = text; textSize = size; setTextColor(Color.rgb(185, 202, 225))
+        gravity = Gravity.CENTER; setPadding(8, 8, 8, 8)
+    }
+
+    private fun actionButton(text: String, action: () -> Unit) = Button(this).apply {
+        this.text = text; textSize = 16f; isAllCaps = false
+        setTextColor(Color.WHITE); setBackgroundColor(blue)
+        setOnClickListener { action() }
+    }
+
+    private fun showLogin() {
+        val page = root()
+        page.addView(heading("⭕ КРЕСТИКИ-НОЛИКИ", 26f), matchWrap())
+        page.addView(label("Добро пожаловать!\nПридумай имя игрока, чтобы войти.", 17f), matchWrap())
+        val name = EditText(this).apply {
+            hint = "Твоё имя"; textSize = 18f; setSingleLine(true)
+            setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
+            setPadding(18, 14, 18, 14); setBackgroundColor(panel)
         }
-        page.addView(TextView(this).apply {
-            text = "КРЕСТИКИ-НОЛИКИ"; textSize = 25f
-            setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }, matchWrap())
+        page.addView(name, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 22, 0, 12) })
+        page.addView(actionButton("ВОЙТИ") {
+            val entered = name.text.toString().trim()
+            if (entered.isBlank()) {
+                Toast.makeText(this, "Введи имя игрока", Toast.LENGTH_SHORT).show()
+            } else {
+                playerName = entered.take(20)
+                prefs.edit().putString("player_name", playerName).apply()
+                showHome()
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 8, 0, 8) })
+        page.addView(label("Профиль хранится только на этом устройстве. Пароль и регистрация не нужны.", 12f), matchWrap())
+        setContentView(page)
+    }
+
+    private fun showHome() {
+        val page = root()
+        page.addView(heading("⭕ КРЕСТИКИ-НОЛИКИ", 27f), matchWrap())
+        page.addView(label("Привет, $playerName! 👋", 20f), matchWrap())
+        page.addView(label("Готов сыграть?", 17f), matchWrap())
+        page.addView(actionButton("▶  НАЧАТЬ ИГРУ") {
+            vsComputer = true
+            resetData()
+            showGame()
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 28, 0, 10) })
+        page.addView(actionButton("👥  ИГРА НА ДВОИХ") {
+            vsComputer = false
+            resetData()
+            showGame()
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 8, 0, 10) })
+        page.addView(actionButton("СМЕНИТЬ ИМЯ") {
+            prefs.edit().remove("player_name").apply()
+            showLogin()
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 24, 0, 8) })
+        page.addView(label("Версия 1.0", 12f), matchWrap())
+        setContentView(page)
+    }
+
+    private fun showGame() {
+        buttons.clear()
+        val page = root()
+        page.addView(heading("ИГРА", 25f), matchWrap())
+        page.addView(label(if (vsComputer) "Игрок: $playerName  •  Соперник: ИИ" else "Игроки: $playerName и второй игрок", 14f), matchWrap())
 
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        aiButton = makeButton("🤖 Против ИИ") { setMode(true) }
-        twoButton = makeButton("👥 На двоих") { setMode(false) }
-        modes.addView(aiButton, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(3,18,3,3) })
-        modes.addView(twoButton, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(3,18,3,3) })
+        aiButton = actionButton("🤖 Против ИИ") { setMode(true) }
+        twoButton = actionButton("👥 На двоих") { setMode(false) }
+        modes.addView(aiButton, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(3,8,3,3) })
+        modes.addView(twoButton, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(3,8,3,3) })
         page.addView(modes)
 
-        status = TextView(this).apply {
-            textSize = 19f; setTextColor(Color.rgb(220,230,245))
-            gravity = Gravity.CENTER; setPadding(0,20,0,10)
-        }
+        status = label("Твой ход — X", 19f)
         page.addView(status, matchWrap())
-        score = TextView(this).apply {
-            textSize = 16f; setTextColor(Color.rgb(160,190,225))
-            gravity = Gravity.CENTER; setPadding(0,0,0,18)
-        }
+        score = label("", 15f)
         page.addView(score, matchWrap())
 
         val board = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -76,32 +142,31 @@ class MainActivity : Activity() {
                     isAllCaps = false; setOnClickListener { makeMove(index) }
                 }
                 buttons.add(button)
-                row.addView(button, LinearLayout.LayoutParams(0,100,1f).apply { setMargins(5,5,5,5) })
+                row.addView(button, LinearLayout.LayoutParams(0, 94, 1f).apply { setMargins(5,5,5,5) })
             }
             board.addView(row)
         }
         page.addView(board)
 
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(makeButton("Новая игра") { resetBoard() },
-            LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(3,20,3,3) })
-        actions.addView(makeButton("Сброс счёта") {
-            scoreX = 0; scoreO = 0; draws = 0; resetBoard()
-        }, LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(3,20,3,3) })
-        page.addView(actions)
-        setContentView(page)
+        page.addView(actionButton("↻  НОВАЯ ПАРТИЯ") { resetBoard() },
+            LinearLayout.LayoutParams(-1, -2).apply { setMargins(0,16,0,5) })
+        page.addView(actionButton("⌂  ГЛАВНОЕ МЕНЮ") { showHome() },
+            LinearLayout.LayoutParams(-1, -2).apply { setMargins(0,5,0,5) })
         updateModeButtons()
+        resetBoard()
+        setContentView(page)
     }
-
-    private fun makeButton(label: String, action: () -> Unit) =
-        Button(this).apply { text = label; textSize = 14f; isAllCaps = false; setOnClickListener { action() } }
 
     private fun setMode(computer: Boolean) {
-        vsComputer = computer; updateModeButtons(); resetBoard()
+        if (vsComputer == computer) return
+        vsComputer = computer
+        scoreX = 0; scoreO = 0; draws = 0
+        showGame()
     }
+
     private fun updateModeButtons() {
-        aiButton.setBackgroundColor(if (vsComputer) Color.rgb(35,105,175) else Color.rgb(55,70,90))
-        twoButton.setBackgroundColor(if (!vsComputer) Color.rgb(35,105,175) else Color.rgb(55,70,90))
+        aiButton.setBackgroundColor(if (vsComputer) blue else Color.rgb(55,70,90))
+        twoButton.setBackgroundColor(if (!vsComputer) blue else Color.rgb(55,70,90))
     }
 
     private fun makeMove(index: Int) {
@@ -156,7 +221,8 @@ class MainActivity : Activity() {
             gameOver = true
             if (current == "X") scoreX++ else scoreO++
             line.forEach { buttons[it].setBackgroundColor(Color.rgb(35,115,90)) }
-            status.text = "Победили $current! 🎉"; updateScore()
+            status.text = if (current == "X") "Победил $playerName! 🎉" else if (vsComputer) "Победил компьютер!" else "Победил игрок O!"
+            updateScore()
             buttons.forEach { it.isEnabled = false }; return true
         }
         if (cells.all { it.isNotEmpty() }) {
@@ -165,6 +231,8 @@ class MainActivity : Activity() {
         }
         updateScore(); return false
     }
+
+    private fun resetData() { scoreX = 0; scoreO = 0; draws = 0 }
 
     private fun resetBoard() {
         cells.indices.forEach {
@@ -175,9 +243,15 @@ class MainActivity : Activity() {
         status.text = if (vsComputer) "Твой ход — X" else "Ход игрока X"
         updateScore()
     }
-    private fun updateLabels() {
-        status.text = if (vsComputer) "Твой ход — X" else "Ход игрока X"; updateScore()
+
+    private fun updateScore() {
+        score.text = "$playerName (X): $scoreX     Ничьи: $draws     O: $scoreO"
     }
-    private fun updateScore() { score.text = "X: $scoreX     Ничьи: $draws     O: $scoreO" }
-    private fun matchWrap() = LinearLayout.LayoutParams(-1,-2)
+
+    @Deprecated("Deprecated in Android")
+    override fun onBackPressed() {
+        if (playerName.isNotBlank()) showHome() else super.onBackPressed()
+    }
+
+    private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
 }
